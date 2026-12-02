@@ -11,31 +11,24 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: junior
+        working-directory: app
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
 
       - name: Chay test
-        uses: nick-fields/retry@v3
-        with:
-          timeout_minutes: 10
-          max_attempts: 3
-          retry_on: error
-          command: ./gradlew test --no-daemon
+        run: ./gradlew test
 
       - name: Build jar
-        run: ./gradlew bootJar --no-daemon
+        run: ./gradlew bootJar
 
       - name: Luu jar thanh artifact
         uses: actions/upload-artifact@v4
         with:
           name: shoplite-jar
-          path: junior/build/libs/*.jar
+          path: app/build/libs/shoplite.jar
