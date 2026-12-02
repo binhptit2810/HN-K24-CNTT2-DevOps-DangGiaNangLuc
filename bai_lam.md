@@ -1,7 +1,7 @@
 # Bài làm DevOps – ShopLite
 
-Họ tên: (điền họ tên của bạn)
-Mã sinh viên: (điền mã sinh viên của bạn)
+Họ tên: Đặng Thanh Bình
+Mã sinh viên: HN-PTIT-255
 Lớp: HN-K24-CNTT2
 Repository: https://github.com/binhptit2810/HN-K24-CNTT2-DevOps-DangGiaNangLuc
 
