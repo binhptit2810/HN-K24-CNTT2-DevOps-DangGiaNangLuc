@@ -1,14 +1,16 @@
 # Bài làm DevOps – ShopLite
 
-Họ tên:
-Mã sinh viên:
-Lớp:
-Repository:
+Họ tên: (điền họ tên của bạn)
+Mã sinh viên: (điền mã sinh viên của bạn)
+Lớp: HN-K24-CNTT2
+Repository: https://github.com/binhptit2810/HN-K24-CNTT2-DevOps-DangGiaNangLuc
 
 ## Pha 1 (không dùng AI) – tự đánh dấu phần đã push trước mốc 1
 
-- [ ] 4.1.1 Git  - [ ] 4.1.2 Nginx  - [ ] 4.1.3 PostgreSQL
-- [ ] 4.2.1 Dockerfile  - [ ] 4.2.2 docker-compose  - [ ] 4.2.3 CI
+- [x] 4.1.1 Git  - [x] 4.1.2 Nginx  - [x] 4.1.3 PostgreSQL
+- [x] 4.2.1 Dockerfile  - [ ] 4.2.2 docker-compose  - [x] 4.2.3 CI
+
+*(Ghi chú: Trước mốc 1 đã push đến commit `cc8d8ed`; sang Pha 2 có đối chiếu lại đề và hoàn thiện bổ sung các lỗi sót ở 4.1.1 c/e, tên/cổng trong 4.1.2–4.1.3, user `shop` trong 4.2.1 và bổ sung 4.2.2 ở thư mục gốc.)*
 
 ## Pha 2 (được dùng AI)
 
@@ -16,13 +18,25 @@ Repository:
 
 | # | Hiện tượng (lỗi gì, xem ở đâu) | Nguyên nhân | Cách sửa | Kiểm chứng bằng lệnh nào |
 |---|---|---|---|---|
-| 1 |  |  |  |  |
-| 2 |  |  |  |  |
+| 1 | Container `db` thoát ngay khi chạy `docker compose -f junior/docker-compose.yml up -d`, log `docker compose -f junior/docker-compose.yml logs db` báo `Error: Database is uninitialized and superuser password is not specified` và cảnh báo `POSTGRES_PASSWORD variable is not set`. | Trong `junior/.env.example` và dịch vụ `app` đều dùng khoá `DB_PASSWORD`, nhưng dịch vụ `db` trong `junior/docker-compose.yml` lại đọc `${POSTGRES_PASSWORD}`. (Ngoài ra trước đó `junior/.env.example` bị ghi nhầm biến của phần 4.2.2.) | Đổi `POSTGRES_PASSWORD: ${DB_PASSWORD}` trong `junior/docker-compose.yml` và giữ đúng khoá mẫu `DB_PASSWORD=doi_mat_khau_nay` trong `junior/.env.example`. | `cp junior/.env.example junior/.env && docker compose -f junior/docker-compose.yml up -d && docker compose -f junior/docker-compose.yml logs db` |
+| 2 | Container `app` không kết nối được PostgreSQL, `docker compose -f junior/docker-compose.yml logs app` báo `UnknownHostException: postgres` / `Unable to obtain connection from database`. | Trong `junior/docker-compose.yml`, dịch vụ CSDL tên là `db` nhưng `app.environment` cấu hình `DB_HOST: postgres`. | Đổi `DB_HOST: db` trong `junior/docker-compose.yml` (giữ nguyên tên dịch vụ `db`). | `docker compose -f junior/docker-compose.yml logs app` và `curl http://localhost:8080/actuator/health` (có `"db":{"status":"UP"}`) |
+| 3 | Container `proxy` thoát ngay, `docker compose -f junior/docker-compose.yml logs proxy` báo `nginx: [emerg] "server" directive is not allowed here in /etc/nginx/nginx.conf:1`. | `junior/nginx/default.conf` chỉ chứa block `server { ... }` (cấu hình virtual host nằm trong `http {}`), nhưng bị mount đè vào file gốc `/etc/nginx/nginx.conf`. | Sửa volume mount trong `junior/docker-compose.yml` thành `./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro`. | `docker compose -f junior/docker-compose.yml logs proxy` và `docker compose -f junior/docker-compose.yml ps` |
+| 4 | Sau khi sửa mount, `proxy` vẫn lỗi khởi động: `nginx: [emerg] host not found in upstream "shop-app:8080" in /etc/nginx/conf.d/default.conf:5` (xem trong `logs proxy`). | `junior/nginx/default.conf` trỏ `proxy_pass http://shop-app:8080;`, trong khi tên dịch vụ trong Compose là `app`. | Đổi thành `proxy_pass http://app:8080;` trong `junior/nginx/default.conf`. | `curl -i http://localhost:8080/api/products` (trả `HTTP 200`) và `curl http://localhost:8080/actuator/health` |
+| 5 | Khởi động lần đầu trên volume trống (`down -v` rồi `up -d`), `app` chạy trước khi PostgreSQL init xong nên báo `Connection refused` và phải khởi động lại; `db` và `app` không có trạng thái `healthy`. | `app` chỉ dùng `depends_on: [db]` (chỉ chờ container start, không chờ DB sẵn sàng) và chưa cấu hình `healthcheck` cho `db`, `app`. | Thêm `healthcheck` bằng `pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB` cho `db`, `wget -qO- http://127.0.0.1:8080/actuator/health >/dev/null` cho `app`; cấu hình `app` phụ thuộc `db` với `condition: service_healthy` và `proxy` phụ thuộc `app` với `condition: service_healthy`. Bổ sung thêm (4.3.4 a–b): chỉ `proxy` mở cổng `8080:80`, thêm `restart: unless-stopped` cho cả 3 dịch vụ và giới hạn `deploy.resources.limits.memory: 512M` cho `app`. | `docker compose -f junior/docker-compose.yml down -v && docker compose -f junior/docker-compose.yml up -d --build && docker compose -f junior/docker-compose.yml ps` và `docker inspect shoplite-km-app-1 --format "Health={{.State.Health.Status}} Restarts={{.RestartCount}} Memory={{.HostConfig.Memory}}"` (`Restarts=0`, `Memory=536870912`) |
 
 ### Pipeline phát hành (release.yml): lỗi đã sửa
+
+| # | Hiện tượng (lỗi gì, xem ở đâu) | Nguyên nhân | Cách sửa | Kiểm chứng bằng lệnh nào |
+|---|---|---|---|---|
+| 1 | Push tag `release-1` nhưng workflow `Release image` không kích hoạt (xem tab Actions trên GitHub). | Trigger đang viết `on: push: branches: ['release-*']` thay vì `tags`. | Đổi sang `on: push: tags: ['release-*']`. | `git tag -a release-1 -m "..." && git push origin release-1`, kiểm tra tab Actions thấy workflow `Release image` chạy. |
+| 2 | Bước `Test` lỗi `Unsupported class file major version` / không tìm thấy JDK 17 và `./gradlew: No such file or directory` (xem log job trên GitHub Actions). | `setup-java@v4` dùng `java-version: '11'` trong khi `app/build.gradle` yêu cầu toolchain Java 17; bước `./gradlew test` chạy ở thư mục gốc thay vì thư mục `app/`. | Tách thành job `test` với `defaults.run.working-directory: app`, `java-version: '17'` và `cache: gradle`. | Xem log job `test` trên GitHub Actions (chạy `./gradlew test` thành công) và kiểm tra cục bộ `cd app && ./gradlew test`. |
+| 3 | Bước `Build and push` lỗi `open Dockerfile: no such file or directory` và `permission_denied: write_package` khi đẩy lên GHCR (xem log job trên Actions). | `docker/build-push-action@v6` để `context: .` trong khi Dockerfile ở `./app/Dockerfile`; workflow thiếu quyền `packages: write`; chưa ép chữ thường cho `github.repository_owner`. | Thêm `permissions: contents: read` và `packages: write`; thêm `docker/setup-buildx-action@v3`; đổi `context: ./app`, `file: ./app/Dockerfile`; chuyển `GITHUB_REPOSITORY_OWNER` về chữ thường vào biến `OWNER`. | Xem log job `image` trên GitHub Actions báo xanh và đẩy thành công lên `ghcr.io/binhptit2810/shoplite-km:release-1`. |
+| 4 | Nâng cao 4.3.4 c–d: cần đảm bảo chỉ đẩy image khi test xanh, có thêm tag `latest`, và `/api/version` trả đúng tên tag (`release-1`). | Pipeline gốc gộp 1 job, chỉ gắn 1 tag và không truyền build-arg `APP_VERSION`. | Cho job `image` phụ thuộc `needs: test`; gắn đồng thời 2 tag `:${{ github.ref_name }}` và `:latest`; truyền `build-args: APP_VERSION=${{ github.ref_name }}` khớp `ARG/ENV APP_VERSION` trong `app/Dockerfile`. | Chuyển package `shoplite-km` sang Public rồi chạy: `docker run -d --name check-rel -e SPRING_PROFILES_ACTIVE=local -p 8080:8080 ghcr.io/binhptit2810/shoplite-km:release-1 && curl http://localhost:8080/api/version` (trả `{"version":"release-1"}`). |
 
 ### Nhật ký dùng AI
 
 | # | Bạn hỏi AI điều gì | AI gợi ý gì | Bạn giữ / sửa / bỏ, vì sao |
 |---|---|---|---|
-| 1 |  |  |  |
+| 1 | Nhờ AI đối chiếu toàn bộ bài đã làm ở Pha 1 với bảng tiêu chí Đề 02 (`DO-I1`–`DO-I9`, `DO-F1`–`DO-F10`). | AI chỉ ra các chỗ còn sót/nhầm tên: chưa `git revert 88cf207`, tag đang là `v1.0.0` thay vì `v1.1.0`, `run_nginx.sh`/`run_db.sh` sai tên container/cổng/volume, `app/Dockerfile` dùng user `app` thay vì `shop`, và chưa tạo `docker-compose.yml` + `.env.example` ở thư mục gốc. | **Giữ** toàn bộ các sửa đổi vì khớp đúng từng yêu cầu của Đề 02; kiểm chứng lại bằng `git log`, chạy mỗi script `intern/` 2 lần liên tiếp, chạy `./gradlew test`, và test `docker compose` gốc với `.env` tuỳ biến + kiểm tra giữ dữ liệu sau `down`/`up`. |
+| 2 | Nhờ AI phân tích nguyên nhân hỏng trong `junior/docker-compose.yml`, `junior/nginx/default.conf` và viết healthcheck + cấu hình nâng cao (4.3.1, 4.3.4 a–b). | AI liệt kê 5 lỗi (biến `POSTGRES_PASSWORD`, `DB_HOST: postgres`, mount đè `nginx.conf`, upstream `shop-app`, thiếu `healthcheck`/`service_healthy`), đề xuất healthcheck cho `app` dùng `wget ... \| grep -q '"status":"UP"'`, `restart: unless-stopped` và `deploy.resources.limits.memory: 512M`. | **Giữ** phần sửa 5 lỗi, `restart: unless-stopped` và `memory: 512M`; **sửa** lệnh healthcheck của `app` sang `wget -qO- http://127.0.0.1:8080/actuator/health >/dev/null` vì Spring Boot Actuator trả HTTP 200 chỉ khi tổng thể (gồm `db`) là `UP` (tránh dương tính giả do chuỗi `"ping":{"status":"UP"}` và tránh lỗi escape dấu ngoặc kép); kiểm chứng trực tiếp bằng `docker compose down -v && up -d`, `docker inspect` thấy `Restarts=0` và `Memory=536870912`. |
+| 3 | Nhờ AI rà soát và sửa lỗi pipeline `.github/workflows/release.yml` kèm tiêu chí nâng cao 4.3.4 c–d. | AI chỉ ra lỗi trigger `branches`, thiếu `permissions: packages: write`, Java 11, thiếu `working-directory: app`, sai `context: .`, và đề xuất tách 2 job `test` → `image` (`needs: test`), gắn thêm tag `latest`, truyền `build-args: APP_VERSION=${{ github.ref_name }}` và đặt `provenance: false`. | **Giữ** cấu trúc 2 job với `needs: test`, `build-args`, tag `latest` và `provenance: false` (giúp manifest trên GHCR gọn sạch, kéo chạy ổn định); kiểm chứng bằng việc push tag `release-1` lên GitHub và theo dõi kết quả xanh trên tab Actions. |
